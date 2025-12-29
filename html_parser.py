@@ -1,10 +1,31 @@
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment
 import pandas as pd
 from pathlib import Path
 import re
 
 BASE_DIR = Path(__file__).resolve().parent
 
+
+def _uncomment_tables(soup: BeautifulSoup) -> BeautifulSoup:
+    for comment in soup.find_all(string=lambda t: isinstance(t, Comment)):
+        if "<table" in comment:
+            comment_soup = BeautifulSoup(Comment, "lxml")
+            soup.append(comment_soup)
+    return soup
+    
+NON_NUMERIC_COLS = {
+    "player",
+    "nationality",
+    "position",
+    "team",
+}
+    
+def safe_to_numeric(series: pd.Series) -> pd.Series:
+    try:
+        return pd.to_numeric(series)
+    except (ValueError, TypeError):
+        return series
+    
 def parse_fbref_table(
     year: int,
     table_id: str,
@@ -13,7 +34,7 @@ def parse_fbref_table(
     
     # file Path / caminho do arquivo
     html_path = BASE_DIR / base_path / f"flu_stats-{year}.html"
-    if not html_path:
+    if not html_path.exists:
         raise FileNotFoundError("Caminho do html não encontrado.")
     
     
@@ -21,20 +42,33 @@ def parse_fbref_table(
     with open(html_path, "r", encoding="utf-8") as f:
         soup = BeautifulSoup(f, "lxml")
         
-    table = soup.find_table("table", {"id": table_id})
+        
+    soup = _uncomment_tables(soup)    
+        
+    # tabelas    
+    table = soup.find("table", {"id": table_id})
     
     if table is None:
-        raise ValueError(f"\n{table_id} não foi encontrado")
+        raise ValueError(f"Tabela '{table_id}' não encontrada no HTML {year}")
+
+        
+        
     
     # cabeçalhos
-    thead = table.find("thead")
-    headers = []
     
-    for th in thead.find_all("th"):
-        header = th.get_text(strip=True)
-        headers.append(header)
+    thead = table.find("thead")
+    
+    header_row = thead.find_all("tr")
+    
+    final_header_row = header_row[-1]
+
+    headers = []
+    for th in final_header_row.find_all("th"):
+        stat = th.get("data-stat")
+        if stat:
+            headers.append(stat)
         
-    if headers[0] == "Rk":
+    if headers and headers[0] == "rk":
         headers = headers[1:]
         
     # extração das informações nas linhas
@@ -43,26 +77,33 @@ def parse_fbref_table(
     tbody = table.find("tbody")
     
     for tr in tbody.find_all("tr"):
-        if "class" in tr.attrs and "thead" in tr["class"]:
+        if tr.get("class")  and "thead" in tr["class"]:
             continue
         
         row = []
-        for td in tr.find_all("td"):
-            text = td.get_text(strip=True)
-            text = re.sub(r"[^\d\.\-]", "", text) if re.search(r"\d", text) else text
-            row.append(text)
-            
+        for stat in headers:
+            cell = tr.find("td", {"data-stat": stat})
+            row.append(cell.get_text(strip=True) if cell else None)
         if row:
             rows.append(row)
+        else:
+            raise ValueError("ta faltando coisa patrão (row/linha)")
 
 # criação do dataframe
+        df = pd.DataFrame(rows, columns=headers)
+        df = df.apply(safe_to_numeric)
+        df["season"] = year
 
-    df = pd.DataFrame(rows, columns=headers)
+        return df
 
-    df = df.apply(pd.to_numeric, errors="ignore")
-    
-    df["season"] =  year
-    return df
+
+
+
+
+
+
+
+
 
 
 
