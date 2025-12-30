@@ -66,7 +66,12 @@ def parse_fbref_table(
     for th in final_header_row.find_all("th"):
         stat = th.get("data-stat")
         if stat:
-            headers.append(stat)
+            if stat == "player":
+                headers.append("player_id")
+                headers.append("player_name")
+            
+            else:
+                headers.append(stat)
         
     if headers and headers[0] == "rk":
         headers = headers[1:]
@@ -81,13 +86,24 @@ def parse_fbref_table(
             continue
         
         row = []
+        
         for stat in headers:
-            cell = tr.find("td", {"data-stat": stat})
-            row.append(cell.get_text(strip=True) if cell else None)
-        if row:
-            rows.append(row)
-        else:
-            raise ValueError("ta faltando coisa patrão (row/linha)")
+            cell = tr.find(["td","th"], {"data-stat": stat})
+            
+            if stat == "player":
+                if cell:
+                    row.append(cell.get("data-append-csv"))
+                    row.append(cell.get_text(strip=True))
+                else:
+                    row.append([None, None])
+                    
+            else:
+                row.append(cell.get_text(strip=True) if cell else None)
+            
+        
+        rows.append(row)
+           
+    
 
 # criação do dataframe
         df = pd.DataFrame(rows, columns=headers)
