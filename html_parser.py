@@ -88,29 +88,32 @@ def parse_fbref_table(
         row = []
         
         for stat in headers:
-            cell = tr.find(["td","th"], {"data-stat": stat})
-            
-            if stat == "player":
-                if cell:
-                    row.append(cell.get("data-append-csv"))
-                    row.append(cell.get_text(strip=True))
-                else:
-                    row.append([None, None])
-                    
-            else:
-                row.append(cell.get_text(strip=True) if cell else None)
-            
+            if stat in ["player_id", "player_name"]:
+                continue
+                
+            cell = tr.find(["td", "th"], {"data-stat": stat})
+            row.append(cell.get_text(strip=True) if cell else None)
         
-        rows.append(row)
+        
+        player_cell = tr.find(["td", "th"], {"data-stat": "player"})
+        if player_cell:
+            player_id = player_cell.get("data-append-csv")  
+            player_name = player_cell.get("csk")  
+            row = [player_id, player_name] + row
+        else:
+            row = [None, None] + row
+        
+        rows.append(row)  
+
            
     
 
 # criação do dataframe
-        df = pd.DataFrame(rows, columns=headers)
-        df = df.apply(safe_to_numeric)
-        df["season"] = year
+    df = pd.DataFrame(rows, columns=headers)
+    df = df.apply(safe_to_numeric)
+    df["season"] = year
 
-        return df
+    return df
 
 
 
